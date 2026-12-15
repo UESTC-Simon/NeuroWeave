@@ -1,0 +1,411 @@
+\documentclass[11pt,a4paper]{article}
+
+% Core typography & layout
+\usepackage[margin=0.95in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{setspace}
+\setstretch{1.08}
+
+% Math, tables, graphics
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{makecell}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc}
+\usepackage{xurl}
+\usepackage{cite}
+\usepackage[colorlinks=true,linkcolor=navy,citecolor=tealaccent,urlcolor=navy]{hyperref}
+\emergencystretch=2em
+
+% Refined academic palette
+\definecolor{navy}{HTML}{1B365D}
+\definecolor{tealaccent}{HTML}{0E7C7B}
+\definecolor{coralaccent}{HTML}{C84B31}
+\definecolor{amberaccent}{HTML}{D97706}
+\definecolor{slatetext}{HTML}{334155}
+\definecolor{boxbg}{HTML}{F4F7FA}
+\definecolor{boxborder}{HTML}{CBD5E1}
+\definecolor{mutedbar}{HTML}{94A3B8}
+
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+\renewcommand\theadfont{\bfseries\footnotesize}
+\renewcommand\theadalign{bc}
+
+% Compact section styling
+\usepackage{titlesec}
+\titleformat{\section}{\large\bfseries\color{navy}}{\thesection}{0.6em}{}[\vspace{-4pt}\rule{\linewidth}{0.5pt}]
+\titleformat{\subsection}{\normalsize\bfseries\color{navy}}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{14pt}{6pt}
+\titlespacing*{\subsection}{0pt}{10pt}{4pt}
+
+% Monospace hash helpers (breakable in body text, compact single-line in Table 4)
+\newcommand{\hash}[1]{{\scriptsize\nolinkurl{#1}}}
+\newcommand{\tabhash}[1]{{\fontsize{6.3}{7.5}\selectfont\nolinkurl{#1}}}
+
+\begin{document}
+
+% ==================== TITLE BLOCK ====================
+\begin{center}
+  {\LARGE\bfseries\color{navy} NeuroWeave: Global Response Normalized 3D Affinity Segmentation\\[3pt]
+  and Zero-Leakage Multi-Scale Topology Linking for NISB\par}
+  \vspace{10pt}
+  {\normalsize\bfseries Shiteng Lu}\\[2pt]
+  {\small\color{slatetext} University of Electronic Science and Technology of China (UESTC)}\\[2pt]
+  {\small\texttt{simonlu0306@gmail.com}}\\[6pt]
+  {\small\textbf{Technical Report} \quad $\cdot$ \quad December 15, 2026}\\[4pt]
+  {\small\textbf{Code:} \url{https://github.com/UESTC-Simon/NeuroWeave}}\\[2pt]
+  {\small\textbf{Predictions \& Weights:} \url{https://huggingface.co/datasets/SimonLu0306/nisb-neuroweave-seed101}}
+\end{center}
+
+\vspace{4pt}
+\noindent\fcolorbox{boxborder}{boxbg}{%
+\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+\vspace{4pt}
+\noindent\textbf{\color{navy}Abstract.}
+We present \textbf{NeuroWeave}, a two-stage, zero-leakage automated 3D neuron instance segmentation pipeline evaluated on the Neuron Instance Segmentation Benchmark (NISB, Base setting; $3000\times 3000\times 1350$ voxels at $9\times 9\times 20\,\mathrm{nm}$). Our pure 5-volume Base model (\textbf{NeuroWeave-Base}: MedNeXt-L augmented with zero-initialized Global Response Normalization \texttt{GRN3}, 8-view test-time augmentation, and GASP hierarchical agglomeration) achieves \textbf{62.48\% NERL} and \textbf{1.835 VOI} on the official test cube \texttt{base/test/seed101} under unmodified \texttt{BANIS compute\_metrics}, surpassing the prior top public NISB Base leaderboard entry (PyTorch Connectomics: $59.6\pm 1.1\%$ NERL / $1.91\pm 0.12$ VOI) by \textbf{+2.88 percentage points (pp)} in NERL and \textbf{$-0.075$} in VOI without any additional training volumes. Stacking our fully automated, zero-validation-fit multi-scale fragment linker and split-correction stage (\textbf{NeuroWeave}, fitted exclusively on one unseen training cube \texttt{NISB train\_100/train/seed5}) further improves \texttt{base/test/seed101} performance to \textbf{64.88\% NERL} and \textbf{1.697 VOI} (\textbf{+5.28 pp} NERL and \textbf{$-0.213$} VOI over the prior leaderboard top entry; \textbf{+2.40 pp} $[+2.01, +2.81]$ paired 95\% CI over NeuroWeave-Base), achieving \textbf{100\% precision} on both accepted long-range ($29/29$) and multi-hop bridge ($6/6$) merges with zero broken bridges.
+
+Beyond our official rolling submissions, we report an exhaustive first-principles error ceiling audit and negative-result retrospective covering dual-volume linker scaling (\texttt{seed5+seed6}), a 3D gap verifier (\texttt{GapNet-3D}), post-hoc foreground recovery, multi-scale curve graphs, and 100-volume backbone fine-tuning (\texttt{grn3\_train100}). Sequential oracle decomposition on \texttt{base/val/seed100} establishes that \textbf{missing foreground along thin neurites accounts for 16.65 pp (49.4\%) of the remaining 33.73 pp NERL error}, demonstrating that future 70\%+ breakthroughs must target foreground-preserving label erosion ($\mathrm{erosion}\in\{0,1\}$), high-coverage multi-volume optimization, and wider-context affinity backbones rather than post-hoc graph linkers on frozen affinities.
+\vspace{4pt}
+\end{minipage}%
+}
+\vspace{8pt}
+
+% ==================== SECTION 1 ====================
+\section{Introduction}
+
+Automated reconstruction of dense neuronal wiring diagrams from 3D volume electron microscopy (vEM) remains a foundational bottleneck in connectomics. Traditional connectomics benchmarks have historically suffered from limited physical volume or noisy manual annotations, making statistically rigorous comparison difficult. The \textbf{Neuron Instance Segmentation Benchmark (NISB)}~\cite{rieger2025nisb,banis2025} addresses these limitations through large-scale synthetic EM volumes ($3000\times 3000\times 1350$ voxels, $12.15\times 10^9$ voxels per cube, $9\times 9\times 20\,\mathrm{nm}$ resolution) paired with noise-free ground-truth skeletons and standardized skeleton-based metrics: Normalized Expected Run Length (\textbf{NERL} $\uparrow$) and Variation of Information (\textbf{VOI} $\downarrow$).
+
+Despite substantial gains from modern 3D ConvNets such as MedNeXt~\cite{roy2023mednext} and signed-graph agglomeration such as GASP~\cite{bailoni2022gasp}, affinity-based segmentation pipelines still suffer from two coupled failure modes: (i) local affinity drops across thin axons and oblique membranes that fragment single neurons into disconnected supervoxels, and (ii) catastrophic ERL penalties whenever even a single false merge joins two distinct neurons. Furthermore, post-processing linkers are easily overfit when tuned or cross-validated directly on the validation split.
+
+In this technical report, we summarize the complete design, verification, and scientific diagnosis of the \textbf{NeuroWeave} family on NISB:
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{NeuroWeave-Base (Pure 5-volume Base entry):} Enhances MedNeXt-L with zero-initialized Global Response Normalization (\texttt{GRN3})~\cite{woo2023convnextv2} fine-tuned strictly on the 5 \texttt{base/train} cubes, paired with native 8-view TTA and GASP decoding, reaching \textbf{62.48\% NERL / 1.835 VOI} on \texttt{base/test/seed101}.
+  \item \textbf{NeuroWeave (Zero-leakage multi-scale linker + split correction):} Constructs realistic supervoxel merge supervision on an unseen training cube (\texttt{train\_100/train/seed5}) without touching validation or test labels, combining short-range visual/geometric gating, long-range non-affinity descriptors with deterministic CPU fallback, protected 2-hop bridges, and automated Stage-B false-merge detachment to reach \textbf{64.88\% NERL / 1.697 VOI} on \texttt{base/test/seed101}.
+  \item \textbf{Quantitative ceiling audit \& negative-result retrospective:} Through exact sequential oracle decomposition and six major follow-up explorations (including full-volume evaluation of 100-volume fine-tuning \texttt{grn3\_train100}), we pinpoint why post-hoc linking saturates near 66.3\% on \texttt{val/seed100} and isolate the exact structural bottlenecks blocking 70\%+ NERL.
+  \item \textbf{Full public verifiability:} Both frozen \texttt{seed101} 3D prediction volumes (packaged as directly readable single-file \texttt{zarr.ZipStore} archives), unmodified \texttt{BANIS} evaluation logs, and preserved model checkpoints are publicly hosted on Hugging Face with end-to-end SHA-256 verification.
+\end{enumerate}
+
+% ==================== SECTION 2 ====================
+\section{Benchmark Protocol and Zero-Leakage Compliance}
+
+\subsection{Dataset Geometry and Official Scorer Parity}
+Every NISB Base volume covers $3000\times 3000\times 1350$ voxels (\texttt{xyz} axis order) at anisotropic spacing $[9,9,20]\,\mathrm{nm}$. Standard splits consist of five training cubes (\texttt{base/train/seed0--seed4}), one validation cube (\texttt{base/val/seed100}: 412 GT neurons, $784{,}783$ skeleton nodes), and one test cube (\texttt{base/test/seed101}: 416 GT neurons, $791{,}035$ skeleton nodes).
+
+All headline test results reported in Section~\ref{sec:main_results} were produced directly in RAM by the unmodified official \texttt{BANIS} evaluation function \nolinkurl{compute_metrics(pred_seg, skel_path)} (\nolinkurl{StructuralNeurobiologyLab/banis} commit \hash{0ca3682d...}, file SHA-256 \hash{b690d645...}) backed by \texttt{funlib.evaluate}~\cite{funlib_evaluate} (commit \hash{d2852b35...}, NumPy \texttt{2.0.2}). Independent numerical replay confirmed that the tiny discrepancies relative to our archived double-precision scorer ($<3\times 10^{-5}\,\mathrm{pp}$ in NERL and $<5\times 10^{-13}$ in VOI) arise exclusively from \texttt{funlib.evaluate}'s float32 accumulation order. All official tables and submissions adopt the unmodified \texttt{BANIS} outputs.
+
+\subsection{Anti-Leakage Guarantees and Data Disclosure}
+To ensure strict benchmark integrity:
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Zero validation fitting (\nolinkurl{validation_fit_used=false}):} No trainable parameter of either model was fitted on \texttt{base/val/seed100}; the validation cube served solely for model selection and scalar policy threshold selection.
+  \item \textbf{Single-shot frozen test evaluation (\nolinkurl{secondary_test_tuning=false}):} Both \texttt{seed101} predictions and lookup tables were cryptographically sealed (\nolinkurl{segmentation_fixed_before_test_GT.json}) prior to a single read-only open of \nolinkurl{base/test/seed101/skeleton.pkl} (\nolinkurl{read_only_GT_opens=1}). No manual proofreading or test-time retuning was performed.
+  \item \textbf{Explicit disclosure of public initialization and extra data:} Following NISB rules~\cite{rieger2025nisb}, we explicitly disclosed to the maintainers that both entries initialize MedNeXt-L from the publicly released PyTorch Connectomics NISB Base checkpoint \nolinkurl{base_banis+_seed42.ckpt}~\cite{lin2021pytorch} (trained on the same five \texttt{base/train} cubes). \textbf{NeuroWeave-Base} uses strictly those five \texttt{base/train} cubes and zero additional training volumes; \textbf{NeuroWeave} fits its automated linker on \nolinkurl{NISB train_100/train/seed5} and is explicitly flagged as using additional training data.
+\end{itemize}
+
+% ==================== SECTION 3 ====================
+\section{Method: The NeuroWeave Pipeline}
+
+Figure~\ref{fig:pipeline} illustrates the two-stage NeuroWeave architecture from raw 3D EM volume to final instance segmentation.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  box/.style={rectangle,rounded corners=3pt,draw=navy,thick,fill=boxbg,minimum height=1.22cm,text width=2.85cm,inner sep=4pt,align=center,font=\scriptsize},
+  stage/.style={rectangle,rounded corners=3pt,draw=tealaccent,thick,fill=tealaccent!8,minimum height=1.22cm,text width=2.85cm,inner sep=4pt,align=center,font=\scriptsize},
+  note/.style={rectangle,rounded corners=3pt,draw=slatetext!65,dashed,fill=boxbg!60,minimum height=1.22cm,text width=2.85cm,inner sep=4pt,align=center,font=\scriptsize,color=slatetext},
+  outbox/.style={rectangle,rounded corners=3pt,draw=coralaccent,thick,fill=coralaccent!8,minimum height=1.22cm,text width=2.65cm,inner sep=4pt,align=center,font=\scriptsize},
+  arr/.style={-{Stealth[length=2.1mm]},thick,color=navy},
+  darr/.style={-{Stealth[length=2.0mm]},dashed,thick,color=slatetext!75}
+]
+  % Top row: Stage 1 (NeuroWeave-Base), total width ~14.9cm <= 16.18cm
+  \node[box]    (em)      at (0.0,  0.0) {\textbf{3D EM Volume}\\$3000\times 3000\times 1350$\\($9\times 9\times 20\,\mathrm{nm}$)};
+  \node[box]    (grn)     at (3.95, 0.0) {\textbf{MedNeXt-L + GRN3}\\6-ch Affinities\\Native 8-view TTA};
+  \node[box]    (gasp)    at (7.90, 0.0) {\textbf{Two-Thresh CC + GASP}\\$\mathrm{fg}=0.67,\ \mathrm{seed}=0.75$\\$\beta=0.675,\ w=[10^3,1^3]$};
+  \node[outbox] (baseout) at (11.75,0.0) {\textbf{NeuroWeave-Base}\\62.48\% NERL\\1.835 VOI};
+
+  % Bottom row: Stage 2 (NeuroWeave)
+  \node[note]   (fitnote) at (0.0,  -2.25) {\textbf{Zero-Leakage Fit}\\Unseen \texttt{train\_100/seed5}\\(zero val/test fitting)};
+  \node[stage]  (cand)    at (3.95, -2.25) {\textbf{Stage A: Linker}\\Short ($S{+}M_2$), Long ($R_2{+}R_3$/CPU), 2-hop};
+  \node[stage]  (stageb)  at (7.90, -2.25) {\textbf{Stage B: Split Veto}\\Detachment ($t_0=0.625$)\\Protected Stage-A Legs};
+  \node[outbox] (fullout) at (11.75,-2.25) {\textbf{NeuroWeave}\\64.88\% NERL\\1.697 VOI};
+
+  % Arrows
+  \draw[arr] (em.east) -- (grn.west);
+  \draw[arr] (grn.east) -- (gasp.west);
+  \draw[arr] (gasp.east) -- (baseout.west);
+  \draw[arr] (gasp.south) -- (7.90,-1.12) -- (3.95,-1.12) -- (cand.north);
+  \draw[darr] (fitnote.east) -- (cand.west);
+  \draw[arr] (cand.east) -- (stageb.west);
+  \draw[arr] (stageb.east) -- (fullout.west);
+\end{tikzpicture}
+\caption{Overview of the two-stage \textbf{NeuroWeave} pipeline. Stage 1 (\textbf{NeuroWeave-Base}) predicts 6-channel affinities using MedNeXt-L with zero-initialized \texttt{GRN3} layers and decodes supervoxels via GASP. Stage 2 (\textbf{NeuroWeave}) applies zero-leakage multi-scale fragment linking (Stage A) and leg-protected split correction (Stage B).}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Stage 1: NeuroWeave-Base (GRN3 Affinity Backbone + TTA8 + GASP)}
+Starting from the public PyTorch Connectomics MedNeXt-L checkpoint (\nolinkurl{base_banis+_seed42.ckpt}), we inject zero-initialized \textbf{Global Response Normalization (\texttt{GRN3})}~\cite{woo2023convnextv2} parameters across residual blocks to enhance inter-channel feature competition on faint, thin neuronal membranes without disrupting pretrained initialization. The network predicts six affinity channels corresponding to short-range (1-voxel) and long-range (10-voxel) offsets along $(x,y,z)$, and is fine-tuned for 5,000 steps strictly on the five \texttt{base/train} cubes (\nolinkurl{grn3_step5000.ckpt}).
+
+At inference time, we evaluate full volumes across 24 z-shards with native \textbf{8-view Test-Time Augmentation (TTA8)} and decode instances via two-threshold connected components (\texttt{fg}=0.67, \texttt{seed}=0.75) followed by \textbf{GASP} hierarchical signed-graph clustering~\cite{bailoni2022gasp} ($\beta=0.675$, affinity channel weights $[10,10,10,1,1,1]$). On \texttt{base/test/seed101}, this yields $101{,}082$ dense fragments spanning $7{,}847{,}396{,}950$ foreground voxels.
+
+\subsection{Stage 2: NeuroWeave (Multi-Scale Topology Linking and Split Correction)}
+To repair residual split errors without introducing validation leakage, we execute the identical frozen Stage-1 backbone and GASP decoder on an unseen volume (\nolinkurl{NISB train_100/train/seed5}) to produce realistic out-of-sample supervoxel candidate graphs and binary merge supervision (internal archive: \texttt{E13-v3 M2}, \texttt{seed5 + R2+R3}). Stage 2 comprises:
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Short-range branch} ($\text{min\_voxels} \ge 10{,}000$, $\text{base42} \ge 0.01$): Combines boundary/geometric tabular features with short-range visual descriptors ($S + M_2$), using deterministic fallback ($S \rightarrow \text{base42}$) when visual patches are uncovered. Calibrated policy thresholds: $[0.92, 0.95, 0.98]$.
+  \item \textbf{Long-range branch} ($500\,\mathrm{nm} < d \le 800\,\mathrm{nm}$, $\text{min\_voxels} \ge 10{,}000$): Integrates complementary non-affinity metric embedding ($R_2$) and OmniFlow ($R_3$) features where available ($9{,}664$ gated candidates on \texttt{seed101}) with a deterministic CPU-only fallback for uncovered candidates ($21{,}271$ candidates). Policy thresholds: $[0.93, 0.97, 0.99]$.
+  \item \textbf{Protected 2-hop bridges:} Evaluates label-disjoint two-hop bridge chains across intervening fragments (threshold $0.97$) with explicit leg protection (\nolinkurl{protect_all_accepted_legs=true}).
+  \item \textbf{Stage-B automated split correction:} Applies conservative false-merge detachment ($t_0=0.625$, $\text{slope}=0.014$) while strictly preserving every physical edge accepted in Stage A ($0$ broken bridges).
+\end{enumerate}
+
+% ==================== SECTION 4 ====================
+\section{Main Quantitative Results on \texttt{base/test/seed101}}
+\label{sec:main_results}
+
+\subsection{Official NISB Base Leaderboard Comparison}
+Table~\ref{tab:main_test} and Figure~\ref{fig:leaderboard} compare \textbf{NeuroWeave-Base} and \textbf{NeuroWeave} against published NISB Base leaderboard entries using unmodified \texttt{BANIS compute\_metrics} outputs.
+
+\begin{table}[t]
+\centering
+\caption{Official \texttt{base/test/seed101} results ($416$ neurons, $791{,}035$ skeleton nodes) under unmodified \texttt{BANIS compute\_metrics}. Prior leaderboard entries are reported from the official NISB website~\cite{rieger2025nisb}. The last column lists skeleton splits and non-zero (excluding background) mergers.}
+\label{tab:main_test}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{} >{\raggedright\arraybackslash}X l c r r r r r @{}}
+\toprule
+\textbf{Method} & \textbf{Training Data} & \textbf{Runs} & \makecell[r]{\textbf{NERL}\\\textbf{(\%) $\uparrow$}} & \makecell[r]{\textbf{VOI}\\\textbf{$\downarrow$}} & \makecell[r]{\textbf{VOI}\\\textbf{\textsubscript{split}}} & \makecell[r]{\textbf{VOI}\\\textbf{\textsubscript{merge}}} & \makecell[r]{\textbf{Splits /}\\\textbf{Merg.}} \\
+\midrule
+BANIS-S~\cite{rieger2025nisb} & Base (5 cubes) & 5 & $24.4 \pm 1.4$ & $3.46 \pm 0.05$ & --- & --- & --- \\
+BANIS-L~\cite{rieger2025nisb} & Base (5 cubes) & 5 & $43.0 \pm 1.9$ & $2.35$ & --- & --- & --- \\
+PyTorch Connectomics~\cite{rieger2025nisb} & Base (5 cubes) & 3 & $59.6 \pm 1.1$ & $1.91 \pm 0.12$ & --- & --- & --- \\
+\midrule
+\textbf{NeuroWeave-Base (Ours)} & Base (5 cubes, init) & 1 & \textbf{62.4788} & \textbf{1.8346} & 1.3072 & 0.5274 & 1,424 / 38 \\
+\textbf{NeuroWeave (Ours)} & Base + \texttt{seed5} & 1 & \textbf{64.8824} & \textbf{1.6970} & 1.1690 & 0.5279 & 1,430 / 38 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=0.112cm, y=0.66cm]
+  % Gridlines (0..70 => 7.84cm; left labels ~3.4cm; right text ~4.1cm; total ~15.3cm <= 16.18cm)
+  \foreach \x in {0,20,40,60,70} {
+    \draw[gray!25,thin] (\x, -0.4) -- (\x, 4.65);
+    \node[font=\scriptsize,color=slatetext] at (\x, -0.82) {\x\%};
+  }
+  \draw[navy,thin] (0,-0.4) -- (0,4.65);
+  \draw[navy,thin] (0,-0.4) -- (72,-0.4);
+
+  % Bars (bottom to top)
+  \fill[mutedbar!75] (0,0.0) rectangle (24.4,0.58);
+  \node[anchor=east,font=\footnotesize] at (-1.2,0.29) {BANIS-S};
+  \node[anchor=west,font=\scriptsize\bfseries,color=slatetext] at (25.2,0.29) {24.4\% (VOI 3.46)};
+
+  \fill[mutedbar] (0,0.95) rectangle (43.0,1.53);
+  \node[anchor=east,font=\footnotesize] at (-1.2,1.24) {BANIS-L};
+  \node[anchor=west,font=\scriptsize\bfseries,color=slatetext] at (43.8,1.24) {43.0\% (VOI 2.35)};
+
+  \fill[amberaccent!80] (0,1.90) rectangle (59.6,2.48);
+  \node[anchor=east,font=\footnotesize] at (-1.2,2.19) {PyTorch Connectomics};
+  \node[anchor=west,font=\scriptsize\bfseries,color=slatetext] at (60.4,2.19) {59.6\% (VOI 1.91)};
+
+  \fill[tealaccent!85] (0,2.85) rectangle (62.48,3.43);
+  \node[anchor=east,font=\footnotesize\bfseries,color=navy] at (-1.2,3.14) {NeuroWeave-Base (Ours)};
+  \node[anchor=west,font=\scriptsize\bfseries,color=tealaccent] at (63.3,3.14) {62.48\% (+2.88 pp, VOI 1.835)};
+
+  \fill[navy] (0,3.80) rectangle (64.88,4.38);
+  \node[anchor=east,font=\footnotesize\bfseries,color=navy] at (-1.2,4.09) {NeuroWeave (Ours)};
+  \node[anchor=west,font=\scriptsize\bfseries,color=navy] at (65.7,4.09) {64.88\% (+5.28 pp, VOI 1.697)};
+\end{tikzpicture}
+\caption{Official \texttt{base/test/seed101} NERL (\%) comparison across NISB Base leaderboard entries.}
+\label{fig:leaderboard}
+\end{figure}
+
+Additional official \texttt{BANIS} metrics on \texttt{base/test/seed101} confirm consistent gains across all error-tolerance thresholds ($\text{max\_erl}=256{,}572.4\,\mathrm{nm}$, $\text{n\_mergers}=453$):
+\begin{itemize}[leftmargin=1.4em,itemsep=1pt]
+  \item \textbf{NeuroWeave-Base:} $\mathrm{ERL}=160{,}303.48\,\mathrm{nm}$, $\mathrm{NERL}_{5/20/100/\infty} = 64.02\% / 64.36\% / 64.68\% / 65.47\%$, within-volume bootstrap 95\% CI: NERL $[60.74\%, 64.09\%]$, VOI $[1.730, 1.835]$.
+  \item \textbf{NeuroWeave:} $\mathrm{ERL}=166{,}470.28\,\mathrm{nm}$, $\mathrm{NERL}_{5/20/100/\infty} = 66.39\% / 66.83\% / 67.23\% / 68.07\%$, within-volume bootstrap 95\% CI: NERL $[63.13\%, 66.51\%]$, VOI $[1.595, 1.694]$.
+\end{itemize}
+
+\subsection{Paired Bootstrap Significance and Physical Merge Precision}
+We evaluate statistical significance via $2{,}000$ neuron-level paired bootstrap draws ($\mathrm{seed}=20261126$, 416 neurons). As shown in Table~\ref{tab:paired_test}, \textbf{NeuroWeave} achieves strictly positive paired 95\% CIs over every reference baseline, including both our pure 5-cube backbone and prior validation-cross-fitted pipelines.
+
+\begin{table}[t]
+\centering
+\caption{Paired 2,000-draw neuron bootstrap comparison of \textbf{NeuroWeave} (\texttt{A$\rightarrow$B}, $64.88235\%$ / $1.69696$) against four historical test references on \texttt{base/test/seed101} (archived double-precision scorer).}
+\label{tab:paired_test}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{} >{\raggedright\arraybackslash}X r r r @{}}
+\toprule
+\textbf{Reference Baseline on \texttt{seed101}} & \makecell[r]{\textbf{Ref NERL / VOI}} & \makecell[r]{\textbf{$\Delta$NERL (pp) [95\% CI]}} & \makecell[r]{\textbf{$\Delta$VOI [95\% CI]}} \\
+\midrule
+NeuroWeave-Base (\texttt{GRN3 + GASP}) & 62.47886\% / 1.83460 & \textbf{+2.40349 [+2.01414, +2.80986]} & \textbf{$-0.13764$ [$-0.15034$, $-0.12660$]} \\
+Frozen \texttt{A$\rightarrow$B} (Prior Frozen SOTA) & 63.74946\% / 1.76204 & \textbf{+1.13289 [+0.78750, +1.66206]} & \textbf{$-0.06508$ [$-0.07343$, $-0.05733$]} \\
+\texttt{S+M2 + long\_R2+R3 + B} (Val-CV Main) & 63.72717\% / 1.69249 & \textbf{+1.15518 [+0.18529, +2.36119]} & $+0.00447$ \\
+\texttt{S+M2 + B} (Val-CV Highest) & 63.92818\% / 1.69684 & \textbf{+0.95417 [+0.10594, +1.99826]} & $+0.00012$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Across the $918$ executed physical merges on \texttt{seed101}, \textbf{NeuroWeave} attained \textbf{892 TP, 25 FP, 1 unknown, 0 redundant}, and \textbf{0 broken bridges}:
+\begin{itemize}[leftmargin=1.4em,itemsep=1pt]
+  \item \texttt{short} branch: $857$ TP / $25$ FP / $1$ unknown (\textbf{97.17\%} precision on known pairs);
+  \item \texttt{long} branch ($R_2+R_3$ + CPU fallback): \textbf{29 TP / 0 FP (100.0\% precision)};
+  \item \texttt{bridge} branch (3 two-hop chains): \textbf{6 TP / 0 FP (100.0\% precision)}.
+  \item Stage B detached $8{,}931$ small fragments ($349{,}475$ voxels), raising test NERL from $64.81085\%$ (\texttt{A-only}) to $64.88235\%$ (\texttt{A$\rightarrow$B}) while preserving all $918$ accepted Stage-A edges.
+\end{itemize}
+
+% ==================== SECTION 5 ====================
+\section{First-Principles Error Ceiling Analysis and Ablations}
+
+\subsection{Sequential Oracle Decomposition on \texttt{base/val/seed100}}
+To diagnose what physically limits further gains beyond \textbf{NeuroWeave} ($66.27488\%$ NERL on \texttt{base/val/seed100}), we performed an exact sequential oracle counterfactual across all $784{,}783$ skeleton nodes ($412$ neurons), splitting all mixed positive labels first, then linking increasingly fine fragments, and finally recovering zero-labeled background skeleton nodes (Figure~\ref{fig:oracle}).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=0.29cm, y=0.58cm]
+  % 0..20 => 5.8cm; left labels ~4.4cm; right text ~4.0cm; total ~14.2cm <= 16.18cm
+  \foreach \x in {0,5,10,15,20} {
+    \draw[gray!25,thin] (\x, -0.4) -- (\x, 6.65);
+    \node[font=\scriptsize,color=slatetext] at (\x, -0.82) {+\x\ pp};
+  }
+  \draw[navy,thin] (0,-0.4) -- (0,6.65);
+  \draw[navy,thin] (0,-0.4) -- (21,-0.4);
+
+  % 7 sequential oracle interventions ordered top (Step 1) to bottom (Step 7)
+  \fill[amberaccent!85] (0,5.70) rectangle (1.74,6.30);
+  \node[anchor=east,font=\footnotesize] at (-0.6,6.00) {1. Impure Labels (21 mixed)};
+  \node[anchor=west,font=\scriptsize,color=slatetext] at (2.2,6.00) {+1.74 pp (5.1\%) $\rightarrow$ 68.01\%};
+
+  \fill[tealaccent!85] (0,4.75) rectangle (2.86,5.35);
+  \node[anchor=east,font=\footnotesize] at (-0.6,5.05) {2. Large ($\ge 10\mathrm{k}$), $\le 500\,\mathrm{nm}$};
+  \node[anchor=west,font=\scriptsize,color=slatetext] at (3.3,5.05) {+2.86 pp (8.5\%) $\rightarrow$ 70.87\%};
+
+  \fill[tealaccent!65] (0,3.80) rectangle (1.65,4.40);
+  \node[anchor=east,font=\footnotesize] at (-0.6,4.10) {3. Large ($\ge 10\mathrm{k}$), $(500,800]\,\mathrm{nm}$};
+  \node[anchor=west,font=\scriptsize,color=slatetext] at (2.1,4.10) {+1.65 pp (4.9\%) $\rightarrow$ 72.52\%};
+
+  \fill[tealaccent!45] (0,2.85) rectangle (1.11,3.45);
+  \node[anchor=east,font=\footnotesize] at (-0.6,3.15) {4. Large ($\ge 10\mathrm{k}$), $>800\,\mathrm{nm}$};
+  \node[anchor=west,font=\scriptsize,color=slatetext] at (1.6,3.15) {+1.11 pp (3.3\%) $\rightarrow$ 73.63\%};
+
+  \fill[navy!70] (0,1.90) rectangle (4.67,2.50);
+  \node[anchor=east,font=\footnotesize] at (-0.6,2.20) {5. Small Frags ($1\mathrm{k}\text{--}10\mathrm{k}$ vox)};
+  \node[anchor=west,font=\scriptsize,color=slatetext] at (5.1,2.20) {+4.67 pp (13.9\%) $\rightarrow$ 78.30\%};
+
+  \fill[navy!85] (0,0.95) rectangle (5.05,1.55);
+  \node[anchor=east,font=\footnotesize] at (-0.6,1.25) {6. Tiny Frags ($<1\mathrm{k}$ vox)};
+  \node[anchor=west,font=\scriptsize,color=slatetext] at (5.5,1.25) {+5.05 pp (15.0\%) $\rightarrow$ 83.35\%};
+
+  \fill[coralaccent] (0,0.0) rectangle (16.65,0.60);
+  \node[anchor=east,font=\footnotesize\bfseries,color=coralaccent] at (-0.6,0.30) {7. Missing FG ($46{,}793$ zeros)};
+  \node[anchor=west,font=\scriptsize\bfseries,color=coralaccent] at (17.1,0.30) {+16.65 pp (49.4\%) $\rightarrow$ 100.0\%};
+\end{tikzpicture}
+\caption{Sequential oracle decomposition (Steps 1$\rightarrow$7) of the remaining \textbf{33.73 pp} NERL gap on \texttt{base/val/seed100} starting from \textbf{NeuroWeave} ($66.27\%$). Missing foreground on thin neurites accounts for nearly half ($49.4\%$) of all remaining error.}
+\label{fig:oracle}
+\end{figure}
+
+Three structural conclusions emerge immediately from this audit:
+\begin{enumerate}[leftmargin=1.4em,itemsep=1pt]
+  \item \textbf{Missing foreground is the \#1 bottleneck (+16.65 pp, 49.4\% of total error):} $46{,}793$ skeleton nodes fall onto predicted background (\texttt{0}), simultaneously contributing $0.5121$ of the $0.5135$ ($99.7\%$) total \texttt{VOI\_merge}. Even a perfect zero-error graph linker on frozen affinities cannot exceed $83.35\%$.
+  \item \textbf{Small fragments ($<10\mathrm{k}$ voxels) hold +9.72 pp (28.8\%)} and frequently serve as intermediate spatial bridges between larger trunks.
+  \item \textbf{Large-fragment linking ($\ge 10\mathrm{k}$) and false-merge splitting combined hold only +7.36 pp} ($+5.62\,\mathrm{pp}$ linking $+ 1.74\,\mathrm{pp}$ splitting), explaining why post-hoc tabular/visual linkers on frozen 5-cube affinities rapidly hit diminishing returns.
+\end{enumerate}
+
+\subsection{Comprehensive Validation Ablations and Negative Results}
+Table~\ref{tab:ablations} summarizes all controlled validation experiments conducted on \texttt{base/val/seed100} under the unified 2,000-draw paired bootstrap protocol.
+
+\begin{table}[t]
+\centering
+\caption{Controlled validation ablations and breakthrough explorations on \texttt{base/val/seed100} ($412$ neurons, $784{,}783$ skeleton nodes). All compliant entries satisfy \texttt{validation\_fit\_used=false}.}
+\label{tab:ablations}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabularx}{\linewidth}{@{} >{\raggedright\arraybackslash}p{3.95cm} l r r r >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Variant / Exploration} & \textbf{Scope} & \makecell[r]{\textbf{NERL}\\\textbf{(\%)}} & \makecell[r]{\textbf{VOI}} & \makecell[r]{\textbf{$\Delta$M2}\\\textbf{(pp)}} & \textbf{Outcome / Key Finding} \\
+\midrule
+NeuroWeave-Base (\texttt{GRN3+GASP}) & Base 5 & 63.72 & 1.810 & $-2.56$ & Clean 5-cube baseline (submitted) \\
+\textit{E1 (Non-compliant Val-CV ref)} & Val CV & 66.35 & 1.663 & $+0.08$ & Reference only (not deployable) \\
+\textbf{NeuroWeave (\texttt{E13-v3 M2})} & Base+\texttt{s5} & \textbf{66.27} & \textbf{1.680} & \textbf{0.00} & \textbf{Selected champion (submitted)} \\
+\texttt{E13-v3 M2} (\texttt{CPU-long} only) & Base+\texttt{s5} & 66.22 & 1.683 & $-0.05$ & Confirms $R_2{+}R_3$ gain $+0.050$ $[+0.003,+0.112]$ \\
+\texttt{E13-v3} Dual-Vol (\texttt{s5+6}, \texttt{M1}) & Base+\texttt{s5,6} & 66.21 & 1.671 & $-0.07$ & Lowered VOI ($95\%\text{ CI}<0$); NERL crossed 0 \\
+\texttt{GapNet-3D} ($64{\times}64{\times}32$ fusion) & Base+\texttt{s5,6} & 66.14 & 1.677 & $-0.13$ & \texttt{gap\_only} doubled R@P98 ($4.8\%{\to}9.1\%$), lower NERL \\
+Post-hoc FG Recovery (\texttt{seed5}) & Base+\texttt{s5} & \textbf{66.38} & \textbf{1.593} & $+0.10$ & Beat Val-CV \texttt{E1} \& cut VOI $-0.087$; CI crossed 0 \\
+Post-hoc FG Recovery (\texttt{s5+6}) & Base+\texttt{s5,6} & 66.31 & 1.623 & $+0.03$ & Strictly positive $[+0.025,+0.036]$; small gain \\
+Multi-Scale Curve Graph & Base+\texttt{s5,6} & 65.72 & 1.676 & $-0.56$ & Candidate oracle $76.27\%$, top-3k rank only $66.67\%$ \\
+\texttt{grn3\_train100} (100-vol, 5k) & \texttt{train100} & 63.54 & 1.807 & $-2.73$ & \texttt{NO\_GO} ($-0.179$ pp vs Base); see Sec.~\ref{sec:train100} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Additional negative explorations archived and closed during this study include pixel-level local background completion (\texttt{E12}: $11.87\%$ NERL, \texttt{NO\_GO}), \texttt{TouchEmbed}, \texttt{GapEmbed-v2}, \texttt{Exp 2} multitask L1, global matching (\texttt{E6/E8/E9/E10}), and missing validation $S/M_2$ backfill ($+0.049\,\mathrm{pp}$).
+
+\subsection{Why 5,000-Step 100-Volume Fine-Tuning (\texttt{grn3\_train100}) Did Not Break Through}
+\label{sec:train100}
+To test whether scaling backbone training data from 5 cubes to all 100 cubes of \nolinkurl{NISB train_100/train} would break the foreground ceiling, we fine-tuned MedNeXt-L \texttt{GRN3} for 5,000 steps ($4{,}998$ Adam updates, $\mathrm{lr}=10^{-5}$, batch size $2\times 4$, retaining $\mathrm{erosion}=2$) and ran full-volume native TTA8 + compact GASP evaluation across all $12.15\times 10^9$ voxels ($94/94$ verified slabs). The resulting backbone scored \textbf{63.54096\% NERL} and \textbf{1.80672 VOI} on \texttt{base/val/seed100} ($\Delta\mathrm{NERL}=-0.179\,\mathrm{pp}$ $[-0.723,+0.130]$, $\Delta\mathrm{VOI}=-0.00319$ $[-0.00605,-0.00081]$ vs \textbf{NeuroWeave-Base}). Neuron-level error attribution identified three exact causes:
+\begin{enumerate}[leftmargin=1.4em,itemsep=1pt]
+  \item \textbf{Unchanged 2-voxel label erosion preserved identical thin-neurite blind spots:} \texttt{grn3\_train100} missed $46{,}730$ skeleton nodes vs $46{,}793$ for \textbf{NeuroWeave-Base}, with \textbf{46,546 shared misses (99.47\% overlap)}, yielding only $+0.015\,\mathrm{pp}$ foreground gain.
+  \item \textbf{Single-node false-merge fragility:} Although split loss improved by $+0.060\,\mathrm{pp}$ $[+0.002,+0.139]$, false-merge loss regressed by $-0.254\,\mathrm{pp}$. One segment (label \texttt{6308}) merged $2{,}005$ nodes of neuron \texttt{266} with \textbf{1 single node} of neuron \texttt{411}, erasing $-0.25175\,\mathrm{pp}$ from a single voxel contact.
+  \item \textbf{Severe under-exposure to 100 volumes:} $5{,}000$ steps ($40{,}000$ patches of $128^3$) processed a cumulative voxel volume equal to only \textbf{6.904\%} of the 100-cube corpus (with replacement). Thus this negative result rejects \emph{short, low-LR, $\mathrm{erosion}=2$ fine-tuning}, rather than large-scale training itself.
+\end{enumerate}
+
+% ==================== SECTION 6 ====================
+\section{Limitations, Reproducibility, and Public Artifact Registry}
+
+\subsection{Limitations and Reproducibility Boundaries}
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Single training run:} Both submitted entries come from one frozen backbone run; reported confidence intervals quantify within-cube neuron sampling variability rather than multi-seed variance.
+  \item \textbf{Loss of historical $R_2/R_3$ encoder weights:} During an unintended historical run cleanup on December 12, 2026, the original $R_2$ and $R_3$ encoder checkpoints were removed. Both frozen \texttt{seed101} 3D prediction volumes, the complete \textbf{NeuroWeave-Base} backbone checkpoint (\nolinkurl{grn3_step5000.ckpt}), and \textbf{NeuroWeave}'s frozen tabular/deployment linker package (\texttt{M2.pkl}, \nolinkurl{M2_deployment.npz}) remain completely intact and archived on Hugging Face. Reproducing \textbf{NeuroWeave} on brand-new volumes would require retraining $R_2/R_3$ or deploying the archived \texttt{CPU-long} fallback ($-0.050\,\mathrm{pp}$ on \texttt{val/seed100}).
+\end{itemize}
+
+\subsection{Public Hugging Face Artifact Registry}
+All verification volumes, unmodified \texttt{BANIS} outputs, and preserved model weights are publicly available (anonymous download, no token required) at \url{https://huggingface.co/datasets/SimonLu0306/nisb-neuroweave-seed101} (verified commit \hash{6390bcd9df7331401721c0164ef870ef1b285b7b}; Table~\ref{tab:artifacts}).
+
+\begin{table}[t]
+\centering
+\caption{Publicly archived artifacts in \nolinkurl{SimonLu0306/nisb-neuroweave-seed101} (commit \hash{6390bcd9}), verified byte-for-byte via anonymous HTTPS access against \texttt{huggingface.co}.}
+\label{tab:artifacts}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{} >{\raggedright\arraybackslash}X r l @{}}
+\toprule
+\textbf{Repository Path} & \textbf{Bytes} & \textbf{SHA-256 Digest} \\
+\midrule
+\nolinkurl{neuro_weave_base_seed101.zarr.zip} & 1,411,162,420 & \tabhash{d085d461f0cc0fb7d29207480b3fa3e5eefe4dec980c08a8c89436378c1d7090} \\
+\nolinkurl{neuro_weave_seed101.zarr.zip} & 1,404,389,773 & \tabhash{b2bd8faca3557dc64c79af25dc1d43fb570bc9098ee6fafb8b71b487e9efa96d} \\
+\nolinkurl{official_eval_grn3_gasp_base.{txt,json}} & 682 / 65,297 & \tabhash{f2925478...0df452e} / \tabhash{ad0a93b8...c7a9c13} \\
+\nolinkurl{official_eval_e13v3_m2_seed5_r2r3.{txt,json}} & 682 / 64,959 & \tabhash{51d0ab3e...a434247} / \tabhash{4215418f...ddac8} \\
+\nolinkurl{checkpoints/neuroweave_base_grn3_step5000.ckpt} & 992,585,872 & \tabhash{1f5d71ba7caabf2ea697bceb699615e3fff754873fa7b7f22eb2fe12221305ff} \\
+\nolinkurl{checkpoints/neuroweave_linker_e13v3_m2/M2.pkl} & 15,231,180 & \tabhash{9de5422cb394b9cb2d6ab065626ce06192ad17021a5aef6993aa6284fa29447b} \\
+\nolinkurl{checkpoints/neuroweave_linker_e13v3_m2/M2_deployment.npz} & 4,366,742 & \tabhash{f8e456ca3c5afa736a558f6574091d313431576fa61b377185298e4603629e2b} \\
+\nolinkurl{checkpoints/neuroweave_linker_e13v3_m2/*.json} & 63,322 (3 files) & Verified in \texttt{SHA256SUMS.txt} \\
+\nolinkurl{checkpoints/ablations/grn3_train100_step5000.ckpt} & 992,586,064 & \tabhash{b849027337c86fada85778d1425e7d9c842e2f645f1a07d6d0120434fabc1aec} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent Raw little-endian \texttt{uint16} label-stream SHA-256 across all $12{,}150{,}000{,}000$ voxels of \texttt{base/test/seed101}: \textbf{NeuroWeave-Base} = \hash{2869ccf46cfc18d9f9dcb557a10bf934b37f162d51ab03e13c8f923aee19459f}; \textbf{NeuroWeave} = \hash{3959c61ffbde1201bfe6c390e52ac641400ea3f6896fb958ce2e8255e0d845ec}. Both archives use \texttt{ZIP\_STORED} Zarr v2 layout and are directly readable via \nolinkurl{zarr.open(zarr.ZipStore(path, mode="r"), mode="r")}.
+
+% ==================== SECTION 7 ====================
+\section{Future Directions and Conclusion}
+
+Our work demonstrates that disciplined backbone normalization (\textbf{NeuroWeave-Base}, $62.48\%$ NERL / $1.835$ VOI) and strictly zero-leakage multi-scale topology linking (\textbf{NeuroWeave}, $64.88\%$ NERL / $1.697$ VOI) deliver substantial, statistically verified improvements over existing NISB Base leaderboard entries ($+2.88\,\mathrm{pp}$ and $+5.28\,\mathrm{pp}$ NERL respectively). Equally important, our sequential oracle audit and 100-volume diagnostic isolate why incremental post-hoc linking saturates and point directly to three first-principles levers for pushing beyond 70\% NERL in future work:
+\begin{enumerate}[leftmargin=1.4em,itemsep=1pt]
+  \item \textbf{Foreground-preserving supervision ($\mathrm{erosion}\in\{0,1\}$ + topology/clDice weighting):} Directly attack the $16.65\,\mathrm{pp}$ ($49.4\%$) thin-neurite background-miss bottleneck where 2-voxel erosion erases fine axons during training.
+  \item \textbf{High-coverage multi-volume scaling with wider context ($160^3$ FOV):} Train for $\ge 20\mathrm{k}\text{--}50\mathrm{k}$ steps at higher learning rates ($\mathrm{lr}\in[3\times 10^{-5}, 10^{-4}]$) so the backbone traverses \texttt{train\_100} thoroughly while suppressing single-voxel false merges.
+  \item \textbf{Complementary multi-backbone affinity ensembling:} Fuse merge-safe ($\mathrm{erosion}=2$) and recall-rich ($\mathrm{erosion}=1$) affinities before GASP, then stack compliant foreground recovery and multi-scale linking atop the stronger supervoxel base.
+\end{enumerate}
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}
